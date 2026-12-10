@@ -619,13 +619,15 @@ def load_switches(path):
         reader = csv.DictReader(lines)
     else:
         reader = csv.DictReader(lines, fieldnames=["name", "ip", "typ"])
+    # Inline-Kommentare (Wert # Notiz) und Leerzeichen je Feld abschneiden.
+    clean = lambda v: (v or "").split("#")[0].strip()
     for r in reader:
-        if not r.get("typ") or not r.get("ip"):
-            sys.exit(f"Zeile ohne ip/typ: {r} – Format ist: name,ip,typ")
-        typ = r["typ"].strip().lower()
+        if not clean(r.get("typ")) or not clean(r.get("ip")):
+            sys.exit(f"Zeile ohne ip/typ: {r} – Format ist: name,ip,typ[,modell]")
+        typ = clean(r["typ"]).lower()
         if typ not in NETMIKO_TYPE:
-            sys.exit(f"Unbekannter typ '{typ}' bei {r['ip']} – erlaubt: arubaos, aoscx")
-        rows.append({"name": (r.get("name") or r["ip"]).strip(), "ip": r["ip"].strip(), "typ": typ})
+            sys.exit(f"Unbekannter typ '{typ}' bei {clean(r['ip'])} – erlaubt: arubaos, aoscx")
+        rows.append({"name": clean(r.get("name")) or clean(r["ip"]), "ip": clean(r["ip"]), "typ": typ})
     return rows
 
 
