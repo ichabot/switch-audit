@@ -1,0 +1,6 @@
+# typ: arubaos = 2530 u. a. (ArubaOS-Switch), aoscx = CX 6000/6100 (AOS-CX)
+# Zeilen mit # werden ignoriert. Beispielwerte ersetzen.
+name,ip,typ
+SW-EG-01,192.0.2.11,arubaos
+SW-OG-01,192.0.2.12,arubaos
+CORE-01,192.0.2.1,aoscx

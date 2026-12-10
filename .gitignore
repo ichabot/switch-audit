@@ -1,0 +1,5 @@
+# Kundendaten nie ins Repo
+switches.csv
+runs/
+.venv/
+__pycache__/
