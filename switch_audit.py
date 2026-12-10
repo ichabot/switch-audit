@@ -508,11 +508,22 @@ def read_credentials():
 def load_switches(path):
     rows = []
     with open(path, newline="", encoding="utf-8-sig") as f:
-        for r in csv.DictReader(l for l in f if l.strip() and not l.lstrip().startswith("#")):
-            typ = r["typ"].strip().lower()
-            if typ not in NETMIKO_TYPE:
-                sys.exit(f"Unbekannter typ '{typ}' bei {r['ip']} – erlaubt: arubaos, aoscx")
-            rows.append({"name": (r.get("name") or r["ip"]).strip(), "ip": r["ip"].strip(), "typ": typ})
+        lines = [l for l in f if l.strip() and not l.lstrip().startswith("#")]
+    if not lines:
+        sys.exit(f"{path}: keine Switch-Zeilen gefunden.")
+    # Kopfzeile optional: fehlt sie (erste Zeile ist schon eine Datenzeile), feste Spalten setzen.
+    head = lines[0].lower()
+    if "typ" in head and "ip" in head:
+        reader = csv.DictReader(lines)
+    else:
+        reader = csv.DictReader(lines, fieldnames=["name", "ip", "typ"])
+    for r in reader:
+        if not r.get("typ") or not r.get("ip"):
+            sys.exit(f"Zeile ohne ip/typ: {r} – Format ist: name,ip,typ")
+        typ = r["typ"].strip().lower()
+        if typ not in NETMIKO_TYPE:
+            sys.exit(f"Unbekannter typ '{typ}' bei {r['ip']} – erlaubt: arubaos, aoscx")
+        rows.append({"name": (r.get("name") or r["ip"]).strip(), "ip": r["ip"].strip(), "typ": typ})
     return rows
 
 
