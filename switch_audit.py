@@ -90,6 +90,30 @@ def norm_mac(m):
 LOGIN_RETRY_WAIT = 4
 
 
+def enable_legacy_ssh():
+    """Aeltere Switches bieten nur alte SSH-Algorithmen an; paramiko lehnt die
+    standardmaessig ab ('no acceptable kex algorithm'). Hier bieten wir sie dem
+    Switch ZUSAETZLICH an. Rein clientseitig - am Switch wird nichts geaendert."""
+    try:
+        import paramiko
+
+        def extend(attr, extra):
+            cur = list(getattr(paramiko.Transport, attr))
+            for a in extra:
+                if a not in cur:
+                    cur.append(a)
+            setattr(paramiko.Transport, attr, tuple(cur))
+
+        extend("_preferred_kex", ["diffie-hellman-group14-sha1",
+                                  "diffie-hellman-group-exchange-sha1",
+                                  "diffie-hellman-group1-sha1"])
+        extend("_preferred_keys", ["ssh-rsa", "ssh-dss"])
+        extend("_preferred_ciphers", ["aes128-cbc", "aes256-cbc", "3des-cbc"])
+        extend("_preferred_macs", ["hmac-sha1", "hmac-sha1-96"])
+    except Exception as e:
+        print(f"Hinweis: Legacy-SSH-Algorithmen konnten nicht aktiviert werden: {e}")
+
+
 def is_auth_error(e):
     return "authentication" in f"{e}".lower() or "NetmikoAuthenticationException" in type(e).__name__
 
@@ -541,6 +565,7 @@ def main():
     if not sws:
         sys.exit("Keine Switches ausgewählt.")
 
+    enable_legacy_ssh()
     creds = read_credentials()
 
     ts = dt.datetime.now().replace(second=0, microsecond=0)
