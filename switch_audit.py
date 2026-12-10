@@ -284,6 +284,20 @@ def parse_inventory(typ, o):
     }
 
 
+def parse_stp_ports(txt):
+    """Per-Port-Zaehler aus 'show spanning-tree [detail]': die letzten vier
+    Ganzzahlen einer Portzeile sind BPDU-Tx, BPDU-Rx, TCN-Tx, TCN-Rx
+    (v. a. AOS-CX). Robust: Portkennung vorn, 4 Zahlen am Zeilenende."""
+    ports = {}
+    for line in txt.splitlines():
+        m = re.match(r"^\s*(\d+/\d+/\d+|[A-Za-z]?\d+)\s+\S+\s+\S+.*?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$", line)
+        if not m:
+            continue
+        ports[m.group(1)] = {"bpdu_tx": int(m.group(2)), "bpdu_rx": int(m.group(3)),
+                             "tcn_tx": int(m.group(4)), "tcn_rx": int(m.group(5))}
+    return ports
+
+
 def stp_root(txt):
     lines = txt.splitlines()
     for i, line in enumerate(lines):
@@ -310,6 +324,7 @@ def analyze(res):
     tcs = [int(x) for x in re.findall(r"(?i)topology change(?:s)?\s*(?:count)?\s*:?\s*(\d+)", stp)]
     a["stp_tc"] = sum(tcs) if tcs else None
     a["stp_root"] = stp_root(stp)
+    a["stp_ports"] = parse_stp_ports(stp)
 
     a["ports"] = parse_ports(typ, o.get("if_counters", ""))
     a["half_duplex"] = [l.strip() for l in o.get("if_brief", "").splitlines()
@@ -427,7 +442,7 @@ def build_report(ts, results, prev, prev_ts):
         find.append(f"**Mehrere STP-Root-Bridges gemeldet** ({len(roots)}): {', '.join(sorted(roots))} – "
                     "getrennte STP-Domänen oder unterschiedliche STP-Modi/Instanzen prüfen.")
 
-    rows_sys, rows_stp, port_rows, sections = [], [], [], []
+    rows_sys, rows_stp, port_rows, sections, stp_cnt_rows = [], [], [], [], []
     for r in sorted(results, key=lambda x: x["name"]):
         if not r["ok"]:
             rows_sys.append([r["name"], r["ip"], r["typ"], "FEHLER", "", "", "", ""])
@@ -446,6 +461,23 @@ def build_report(ts, results, prev, prev_ts):
             find.append(f"**Spanning Tree aus:** {r['name']}")
         rows_stp.append([r["name"], "AUS" if a["stp_disabled"] else "an/unklar", a["stp_tc"],
                          tc_delta if tc_delta is not None else "–", a["stp_root"]])
+
+        # Per-Port STP-Zaehler: TCN-Rx/BPDU-Rx absolut und als Differenz zum Vorlauf.
+        # Steigendes TCN-Rx = Spanning Tree rechnet JETZT neu (aktives Flapping).
+        pstp = p.get("stp_ports", {})
+        for port, c in sorted(a.get("stp_ports", {}).items(),
+                              key=lambda kv: kv[1]["tcn_rx"], reverse=True):
+            pr = pstp.get(port)
+            dtcn = c["tcn_rx"] - pr["tcn_rx"] if pr else None
+            dbpdu = c["bpdu_rx"] - pr["bpdu_rx"] if pr else None
+            if c["tcn_rx"] or (dtcn or 0) > 0:
+                stp_cnt_rows.append([r["name"], port, c["tcn_rx"],
+                                     f"+{dtcn}" if dtcn is not None else "–",
+                                     c["bpdu_rx"],
+                                     f"+{dbpdu}" if dbpdu is not None else "–"])
+            if dtcn and dtcn > 0:
+                find.append(f"**STP rechnet aktiv neu:** {r['name']} Port {port} +{dtcn} TCN-Rx in {minutes} min "
+                            f"(empfangene Topologieänderungen – Flapping läuft gerade)")
 
         pp = p.get("ports", {})
         for port, c in a["ports"].items():
@@ -502,6 +534,12 @@ def build_report(ts, results, prev, prev_ts):
     out += [f"- {f}" for f in find] or ["- keine"]
     out += ["", "## Systeme", "", md_table(["Name", "IP", "Typ", "Status", "Zugang", "Firmware", "Uptime", "CPU %"], rows_sys)]
     out += ["", "## Spanning Tree", "", md_table(["Name", "STP", "Topologieänderungen", "Δ", "Root"], rows_stp)]
+    if stp_cnt_rows:
+        stp_cnt_rows.sort(key=lambda x: (0 if str(x[3]).startswith("+") and x[3] != "+0" else 1, -x[2]))
+        out += ["", "## STP-Zähler je Port (empfangene TCN / BPDU)", "",
+                "TCN-Rx = empfangene Topologieänderungen. Eine steigende Differenz (Δ) heißt: "
+                "Spanning Tree rechnet im Messzeitraum neu – ein Hinweis auf aktives Link-Flapping an/hinter diesem Port.", "",
+                md_table(["Switch", "Port", "TCN-Rx", "Δ", "BPDU-Rx", "Δ"], stp_cnt_rows[:40])]
     out += ["", "## Ports mit Fehlern/Drops (Top 40)", "",
             md_table(["Switch", "Port", "Fehler", "Δ", "Drops", "Δ"],
                      [[a, b, c, "–" if d is None else d, e, "–" if f is None else f] for a, b, c, d, e, f in port_rows[:40]])]
