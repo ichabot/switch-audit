@@ -91,25 +91,31 @@ LOGIN_RETRY_WAIT = 4
 
 
 def enable_legacy_ssh():
-    """Aeltere Switches bieten nur alte SSH-Algorithmen an; paramiko lehnt die
-    standardmaessig ab ('no acceptable kex algorithm'). Hier bieten wir sie dem
-    Switch ZUSAETZLICH an. Rein clientseitig - am Switch wird nichts geaendert."""
+    """Aeltere Switches bieten nur alte SSH-Algorithmen an. Hier bieten wir dem
+    Switch ZUSAETZLICH alte Verfahren an - aber nur solche, die das installierte
+    paramiko auch implementiert (sonst Absturz). Rein clientseitig, am Switch
+    wird nichts geaendert.
+    Hinweis: Modernes paramiko (>=3) hat die SHA-1-Schluesselaustausch-Verfahren
+    und ssh-rsa/ssh-dss ganz entfernt. Geraete, die NUR solche koennen, sind
+    damit nicht erreichbar - dann hilft nur ein Firmware-Update am Switch."""
     try:
+        import logging
         import paramiko
+        logging.getLogger("paramiko").setLevel(logging.CRITICAL)  # keine Tracebacks aus paramiko-Threads
 
-        def extend(attr, extra):
+        def extend(attr, extra, supported):
             cur = list(getattr(paramiko.Transport, attr))
             for a in extra:
-                if a not in cur:
+                if a in supported and a not in cur:
                     cur.append(a)
             setattr(paramiko.Transport, attr, tuple(cur))
 
         extend("_preferred_kex", ["diffie-hellman-group14-sha1",
                                   "diffie-hellman-group-exchange-sha1",
-                                  "diffie-hellman-group1-sha1"])
-        extend("_preferred_keys", ["ssh-rsa", "ssh-dss"])
-        extend("_preferred_ciphers", ["aes128-cbc", "aes256-cbc", "3des-cbc"])
-        extend("_preferred_macs", ["hmac-sha1", "hmac-sha1-96"])
+                                  "diffie-hellman-group1-sha1"], set(paramiko.Transport._kex_info))
+        extend("_preferred_keys", ["ssh-rsa", "ssh-dss"], set(paramiko.Transport._key_info))
+        extend("_preferred_ciphers", ["aes128-cbc", "aes256-cbc", "3des-cbc"], set(paramiko.Transport._cipher_info))
+        extend("_preferred_macs", ["hmac-sha1", "hmac-sha1-96"], set(paramiko.Transport._mac_info))
     except Exception as e:
         print(f"Hinweis: Legacy-SSH-Algorithmen konnten nicht aktiviert werden: {e}")
 
