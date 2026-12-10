@@ -3,3 +3,5 @@ switches.csv
 runs/
 .venv/
 __pycache__/
+# Offline-Paket (enthaelt grosse Binaries, gehoert nicht ins Repo)
+dist/
