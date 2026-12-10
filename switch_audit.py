@@ -511,6 +511,40 @@ def build_report(ts, results, prev, prev_ts):
 
 
 # --------------------------------------------------------------------------- main
+def prompt_password(prompt="                  Passwort: "):
+    """Passwort-Eingabe mit * pro Zeichen (zur Tippkontrolle). Faellt auf die
+    verdeckte Standardeingabe zurueck, wenn kein echtes Terminal da ist."""
+    try:
+        import msvcrt  # nur Windows
+    except ImportError:
+        msvcrt = None
+    if msvcrt and sys.stdin.isatty():
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
+        buf = []
+        while True:
+            ch = msvcrt.getwch()
+            if ch in ("\r", "\n"):
+                sys.stdout.write("\n")
+                break
+            if ch == "\003":                      # Strg+C
+                raise KeyboardInterrupt
+            if ch in ("\x00", "\xe0"):            # Sondertaste (Pfeil/F-Taste) -> zweites Zeichen verwerfen
+                msvcrt.getwch()
+                continue
+            if ch == "\b":                         # Backspace
+                if buf:
+                    buf.pop()
+                    sys.stdout.write("\b \b")
+                    sys.stdout.flush()
+                continue
+            buf.append(ch)
+            sys.stdout.write("*")
+            sys.stdout.flush()
+        return "".join(buf)
+    return getpass.getpass(prompt)
+
+
 def read_credentials():
     """Einen oder mehrere Zugaenge abfragen. Mehrere werden pro Switch der Reihe
     nach probiert, bis einer passt (fuer Geraete mit unbekanntem Zugang).
@@ -522,7 +556,7 @@ def read_credentials():
         u = input(f"  Zugang {len(creds)+1} – Benutzer: ").strip()
         if not u:
             break
-        p = getpass.getpass("                  Passwort: ")
+        p = prompt_password("                  Passwort: ")
         creds.append({"name": u, "user": u, "pw": p})
         more = input("  Weiteren Zugang hinzufügen? [j/N]: ").strip().lower()
         if more not in ("j", "y", "ja", "yes"):
